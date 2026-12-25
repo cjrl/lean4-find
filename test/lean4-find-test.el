@@ -272,5 +272,44 @@ Return (PROCESS . URL)."
   (cl-letf (((symbol-function 'lean4-find--loogle-problem) #'ignore))
     (should (equal "Loogle (local)" (car (lean4-find--service 'loogle "/"))))))
 
+(defun lean4-find-test-prompt ()
+  "Read a text as `lean4-find-loogle' does."
+  (interactive)
+  (cl-letf (((symbol-function 'lean4-find--root) (lambda () "/"))
+            ((symbol-function 'lean4-find--service) (lambda (&rest _) '("X"))))
+    (lean4-find--read-query 'loogle)))
+
+(ert-deftest lean4-find-symbols ()
+  "Abbreviations become symbols in the prompt, with each Lean mode."
+  (dolist (feature (pcase lean4-find-test-lean-mode
+                     ('fork '(lean4-mode lean4-abbrev))
+                     ('community '(lean4-mode lean4-input))
+                     ('nael '(nael nael-abbrev))))
+    (require feature))
+  (keymap-global-set "<f5>" #'lean4-find-test-prompt)
+  (cl-flet ((type (keys)
+              (let (text)
+                (minibuffer-with-setup-hook
+                    (:append (lambda ()
+                               (add-hook 'minibuffer-exit-hook
+                                         (lambda ()
+                                           (lean4-find--finish-symbol)
+                                           (setq text (minibuffer-contents-no-properties)))
+                                         nil t)))
+                  (execute-kbd-macro
+                   (vconcat [f5] keys (kbd "RET"))))
+                text)))
+    (if (eq lean4-find-test-lean-mode 'community)
+        ;; An input method can't read keys in batch mode.
+        (with-temp-buffer
+          (lean4-find--type-symbols)
+          (should (equal "Lean" current-input-method)))
+      (should (equal "α x" (type "\\alpha x")))
+      (should (equal "_ ≤ _" (type "_ \\le _")))
+      (should (equal "a → b" (type "a \\to b")))
+      (should (equal "_ ≤" (type "_ \\le"))))
+    (when (eq lean4-find-test-lean-mode 'fork)
+      (should (equal "⟨x⟩" (type "\\<>x"))))))
+
 (provide 'lean4-find-test)
 ;;; lean4-find-test.el ends here

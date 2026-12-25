@@ -9,3 +9,4 @@
   locally or online) and by meaning with LeanSearch (online).
 - Open a result, insert its name, import its module or read its documentation.
 - An ivy interface, and one for vertico, fido and Emacs's own completion.
+- Abbreviations such as `\alpha` become symbols in the prompts.

@@ -73,6 +73,9 @@ While choosing a name or file:
 | `TAB`          | (ivy) completes the text to the selected name            |
 | `S-SPC`        | (ivy) keeps these results, to narrow them down by typing |
 
+Abbreviations such as `\alpha` and `\le` become `α` and `≤` in every prompt, as they do
+in your Lean mode.
+
 Ivy shows what Loogle and LeanSearch find in the same list; otherwise they open a
 buffer of results, where `RET` and `next-error` go to the source.
 

@@ -307,6 +307,7 @@ returns what `lean4-find-ivy--job' describes."
 
 (defun lean4-find-ivy--service (source)
   "Search for the text in the prompt with SOURCE."
+  (lean4-find--finish-symbol)
   (let ((query (lean4-find-ivy--query)))
     (pcase-let ((`(,label . ,run) (lean4-find--service source lean4-find-ivy--root)))
       (lean4-find-ivy--ask label query
@@ -355,16 +356,17 @@ returns what `lean4-find-ivy--job' describes."
          (unless lean4-find-ivy--answer
            (setcar (or lean4-find-ivy--names (list nil)) nil)
            (lean4-find-ivy--refresh session)))))
-    (ivy-read (if files "Lean files: " "Lean names: ") #'lean4-find-ivy--collect
-              :dynamic-collection t
-              :initial-input initial
-              :history (if files 'lean4-find-file-history 'lean4-find-history)
-              :keymap (if files lean4-find-ivy-file-map lean4-find-ivy-map)
-              :require-match t
-              :sort nil
-              :action (lean4-find-ivy--act #'lean4-find-visit)
-              :unwind #'lean4-find-ivy--stop
-              :caller (if files 'lean4-find-ivy-file 'lean4-find-ivy))))
+    (minibuffer-with-setup-hook (:append #'lean4-find--type-symbols)
+      (ivy-read (if files "Lean files: " "Lean names: ") #'lean4-find-ivy--collect
+                :dynamic-collection t
+                :initial-input initial
+                :history (if files 'lean4-find-file-history 'lean4-find-history)
+                :keymap (if files lean4-find-ivy-file-map lean4-find-ivy-map)
+                :require-match t
+                :sort nil
+                :action (lean4-find-ivy--act #'lean4-find-visit)
+                :unwind #'lean4-find-ivy--stop
+                :caller (if files 'lean4-find-ivy-file 'lean4-find-ivy)))))
 
 (defun lean4-find-ivy--regexp (input)
   "Regular expression for INPUT, as ivy wants it.

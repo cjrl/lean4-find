@@ -1074,6 +1074,52 @@ LABEL names the service."
       (when hits (ignore-errors (compilation-next-error 1))))
     (pop-to-buffer buffer)))
 
+;;;; Typing symbols
+
+;; Prompts turn \\alpha into α with what the Lean modes have for it.
+
+(declare-function lean4-abbrev-convert-string "ext:lean4-abbrev")
+(declare-function lean4-abbrev-expansion "ext:lean4-abbrev")
+(declare-function lean4-abbrev-mode "ext:lean4-abbrev")
+(defvar nael-abbrev-singleton-table)
+
+(defun lean4-find--convert-symbol (&optional finish)
+  "Replace the abbreviation before point in the prompt if it is complete.
+With FINISH, also if it could be the start of a longer one."
+  (let* ((input (buffer-substring-no-properties (minibuffer-prompt-end) (point)))
+         (start (string-match "\\\\[^\\]*\\'" input))
+         (text (and start (substring input start)))
+         (new (and text (lean4-abbrev-convert-string text finish))))
+    (unless (equal text new)
+      ;; A pair of brackets says where point goes: "⟨$CURSOR⟩".
+      (let* ((whole (lean4-abbrev-expansion (substring text 1)))
+             (pair (or whole (lean4-abbrev-expansion (substring text 1 -1))))
+             (cursor (and pair (string-search "$CURSOR" pair))))
+        (delete-region (- (point) (length text)) (point))
+        (if (not cursor)
+            (insert new)
+          (insert (substring pair 0 cursor) (if whole "" (substring text -1)))
+          (save-excursion (insert (substring pair (+ cursor (length "$CURSOR"))))))))))
+
+(defun lean4-find--finish-symbol ()
+  "Replace the abbreviation before point, as no more of it will be typed."
+  (cond ((fboundp 'lean4-abbrev-convert-string) (lean4-find--convert-symbol t))
+        ((and abbrev-mode (bound-and-true-p nael-abbrev-singleton-table)) (expand-abbrev))))
+
+(defun lean4-find--type-symbols ()
+  "Let abbreviations such as \\alpha be typed in this prompt."
+  (cond
+   ;; cjrl/lean4-mode.  Its own mode loses track when ivy writes the prompt anew.
+   ((fboundp 'lean4-abbrev-convert-string)
+    (when (bound-and-true-p lean4-abbrev-mode) (lean4-abbrev-mode -1))
+    (add-hook 'post-self-insert-hook #'lean4-find--convert-symbol nil t))
+   ;; leanprover-community/lean4-mode.
+   ((assoc "Lean" input-method-alist)
+    (activate-input-method "Lean"))
+   ((bound-and-true-p nael-abbrev-singleton-table)
+    (setq-local local-abbrev-table nael-abbrev-singleton-table)
+    (abbrev-mode 1))))
+
 ;;;; Loogle and LeanSearch
 
 (defun lean4-find--service (source root)
@@ -1102,8 +1148,13 @@ Return (LABEL . FUNCTION); FUNCTION takes a query and a callback for
 
 (defun lean4-find--read-query (source)
   "Read a text to search for with SOURCE."
-  (read-string (format "%s: " (car (lean4-find--service source (lean4-find--root))))
-               nil 'lean4-find-history (thing-at-point 'symbol t)))
+  (let ((prompt (format "%s: " (car (lean4-find--service source (lean4-find--root)))))
+        (symbol (thing-at-point 'symbol t)))
+    (minibuffer-with-setup-hook
+        (:append (lambda ()
+                   (lean4-find--type-symbols)
+                   (add-hook 'minibuffer-exit-hook #'lean4-find--finish-symbol nil t)))
+      (read-string prompt nil 'lean4-find-history symbol))))
 
 ;;;###autoload
 (defun lean4-find-loogle (query)
@@ -1235,6 +1286,7 @@ or (SOURCE . QUERY) to search with Loogle or LeanSearch.")
   "Command that searches for the text in the prompt with SOURCE instead."
   (lambda ()
     (interactive)
+    (lean4-find--finish-symbol)
     (setq lean4-find--then (cons source (minibuffer-contents-no-properties)))
     (exit-minibuffer)))
 
@@ -1268,7 +1320,8 @@ Ivy's prompts have their own.")
         (:append
          (lambda ()
            (use-local-map (make-composed-keymap lean4-find-minibuffer-map
-                                                (current-local-map)))))
+                                                (current-local-map)))
+           (lean4-find--type-symbols)))
       (setq choice (completing-read
                     (if files "Lean file: " "Lean name: ")
                     (lean4-find--table files root) nil t initial
