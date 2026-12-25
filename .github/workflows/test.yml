@@ -1,0 +1,58 @@
+name: test
+
+on:
+  push:
+  pull_request:
+
+jobs:
+  test:
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest]
+        emacs: ["29.4", "30.2", "31.1", "snapshot"]
+        include:
+          # Its awk, find, grep and xargs are BSD's.
+          - os: macos-latest
+            emacs: "30.2"
+    continue-on-error: ${{ matrix.emacs == 'snapshot' }}
+    name: emacs ${{ matrix.emacs }} (${{ matrix.os }})
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: purcell/setup-emacs@master
+        with:
+          version: ${{ matrix.emacs }}
+
+      - name: Cache test dependencies
+        uses: actions/cache@v4
+        with:
+          path: .deps
+          key: deps-${{ matrix.os }}-${{ matrix.emacs }}-${{ hashFiles('test/install-deps.el') }}
+
+      - run: make deps
+      - run: make compile
+      - run: make checkdoc
+      - run: make test-fork
+      - run: make test-community
+      - run: make test-nael
+      - name: package-lint
+        run: make lint
+
+  lean:
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        lean: ["v4.24.0", "stable"]
+    name: lean ${{ matrix.lean }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install Lean
+        run: |
+          curl -sSfL https://raw.githubusercontent.com/leanprover/elan/master/elan-init.sh | sh -s -- -y --default-toolchain "leanprover/lean4:${{ matrix.lean }}"
+          echo "$HOME/.elan/bin" >> "$GITHUB_PATH"
+
+      - run: make lean
